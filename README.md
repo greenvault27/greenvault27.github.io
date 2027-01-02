@@ -15,6 +15,8 @@ send a link, and get comments pinned to the exact frame.
 - Videos download as the original or as a smaller MP4. Ready copies come down at once; where there are none, they are made when asked for: in the browser on the website, by ffmpeg on your own server.
 - A side area in every project with its folders as a tree, and everything in it grouped by type.
 - Any picture can be a project cover. It is shrunk to 720 by 720, moves with a sense of depth (`public/js/living.js`), and is deleted once it is no longer the cover.
+- Plans on the website: Free 5 GB, Standard 100 GB, Pro 500 GB with room for one invited person, Max 1 TB with room for two. Payments go through Creem, and open once its API key is saved as the secret `CREEM_KEY`; the products and webhook are then made automatically (`supabase/functions/billing`). With a test key only the first account can try it out.
+- People invited into a vault use their own login. They can do everything except delete stored files for good, billing, branding and members.
 - Settings in one place: branding for client pages (logo, header image, colour), usage, storage, what new share links start with, and more.
 - Dark and light, and ten languages. The wording lives in `scripts/words-*.txt`; after changing it, run `node scripts/build-words.js`.
 - 1080p copies are made automatically for files browsers can't play (ProRes, HEVC, MXF, 4K). Originals are never changed.
