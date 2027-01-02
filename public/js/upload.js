@@ -8,7 +8,9 @@ let queued = false;
 const changed = () => { if (!queued) { queued = true; setTimeout(() => { queued = false; listeners.forEach((f) => f()); }, 120); } };
 export const uploadDone = new Set(); // pages add a callback to refresh themselves
 
-export const uploading = (project, folder) => items.some((i) => ['waiting', 'uploading'].includes(i.state) && !i.ready && !i.where.asset_id && i.where.project_id === project && (i.where.folder_id ?? null) === (folder ?? null));
+export const uploading = (project, folder) => items.some((i) => ['waiting', 'uploading'].includes(i.state) && !i.ready && !i.fileId && !i.where.asset_id && i.where.project_id === project && (i.where.folder_id ?? null) === (folder ?? null));
+// Files that have arrived and are being made ready to watch, in the background.
+export const preparing = (id) => items.some((i) => i.fileId === id && i.prep && i.state === 'uploading');
 export const busyUploading = () => items.some((i) => ['waiting', 'uploading'].includes(i.state));
 
 export function addFiles(files, where) {
@@ -21,8 +23,9 @@ function pump() {
     const next = items.find((i) => i.state === 'waiting');
     if (!next) break;
     next.state = 'uploading';
-    sendFile(next, changed).then(() => { next.state = 'done'; uploadDone.forEach((f) => f(next)); }, (e) => {
-      if (next.state === 'cancelled') return;
+    sendFile(next, changed).then(() => { next.state = 'done'; if (next.prep) items = items.filter((i) => i !== next); // it left the list when it had arrived
+      uploadDone.forEach((f) => f(next)); }, (e) => {
+      if (next.state === 'cancelled') { items = items.filter((i) => i !== next); return; }
       next.state = 'failed'; next.error = e.message; next.final = e.final; // final: trying again can't help
     }).finally(() => {
       changed(); pump(); dispatchEvent(new Event('uploads')); if (next.preview) setTimeout(() => URL.revokeObjectURL(next.preview), 15_000);
@@ -32,6 +35,7 @@ function pump() {
   }
 }
 
+const clear = () => { items = items.filter((i) => i.state === 'uploading'); changed(); };
 function cancel(i) {
   const was = i.state;
   i.state = 'cancelled';
@@ -59,35 +63,40 @@ function meter(i) {
   return { rate: l.making === undefined ? rate : 0, wait: use ? making + l.bytes / use : NaN };
 }
 const speed = (r) => (r ? `${(r / 1e6).toFixed(r < 1e6 ? 2 : 1)} MB/s` : '');
-const facts = (i) => { const { rate, wait } = meter(i); return [i.stage && !rate && i.stage, speed(rate), left(wait)].filter(Boolean).join(' · ') || 'Starting'; };
+const facts = (i) => { const { rate, wait } = meter(i); return i.stage && i.stage !== 'Uploading' ? 'Preparing' : [speed(rate), left(wait)].filter(Boolean).join(' · ') || 'Starting'; };
 
+// What has arrived leaves the list; the rest happens in the background.
+const all_ = () => items.filter((i) => !(i.prep && i.state === 'uploading'));
 export function UploadTray() {
   const [, tick] = useState(0), [open, setOpen] = useState(true);
   useEffect(() => { const f = () => tick((n) => n + 1); listeners.add(f); const t = setInterval(() => { if (busyUploading()) f(); }, 500); return () => { listeners.delete(f); clearInterval(t); }; }, []);
+  const items = all_();
   if (!items.length) return null;
   const active = items.filter((i) => ['waiting', 'uploading'].includes(i.state)), failed = items.filter((i) => i.state === 'failed');
   const total = items.reduce((s, i) => s + i.size, 0), got = items.reduce((s, i) => s + sent(i), 0);
   const all = active.filter((i) => i.state === 'uploading').map(meter), rate = all.reduce((s, x) => s + x.rate, 0);
   const queue = active.filter((i) => i.state === 'waiting').reduce((s, i) => s + i.size, 0);
   const wait = all.length ? Math.max(...all.map((x) => x.wait)) + (queue ? queue / (rate || known) : 0) : NaN;
-  const title = active.length ? (active.every((i) => i.ready) ? 'Finishing in full quality' : `Uploading ${plural(active.length, 'file')}`) : failed.length ? `${plural(failed.length, 'file')} not finished` : 'All done';
+  const title = active.length ? (active.every((i) => i.stage === 'Preparing') ? 'Preparing' : `Uploading ${plural(active.length, 'file')}`) : failed.length ? `${plural(failed.length, 'file')} not finished` : 'All done';
   return html`<section class="tray ${active.length ? 'busy' : ''}" aria-label="Uploads">
-    <header><button class="tray-title" aria-expanded=${open} onClick=${() => setOpen(!open)}><span>${title}<small>${active.length ? [speed(rate), left(wait)].filter(Boolean).join(' · ') : ''}</small></span><b>${active.length ? `${Math.floor((got / total) * 100)}%` : ''}</b></button>
-      ${!active.length && html`<button class="icon-btn" aria-label="Clear list" onClick=${() => { items = []; changed(); }}><${Icon} i="x" size="18" /></button>`}</header>
+    <header><button class="tray-title" aria-expanded=${open} onClick=${() => setOpen(!open)}><span>${title}<small>${active.length ? [speed(rate), left(wait)].filter(Boolean).join(' · ') : ''}</small></span><b>${active.some((i) => i.stage !== 'Preparing') ? `${Math.floor((got / total) * 100)}%` : ''}</b></button>
+      ${!active.length && html`<button class="icon-btn" aria-label="Clear list" onClick=${clear}><${Icon} i="x" size="18" /></button>`}</header>
     ${open && html`<ul>${items.map((i) => html`<li key=${i.id}>${i.preview ? html`<img src=${i.preview} alt="" />` : html`<span class="pic"><${Icon} i="file" size="18" /></span>`}<div><b title=${i.name}>${i.name}</b>
       <small>${i.state === 'uploading' ? html`${i.ready && html`<em>Ready to share</em> · `}${facts(i)}` : i.state === 'done' ? `${bytes(i.size)}, uploaded` : i.state === 'failed' ? html`${i.ready && html`<em>Ready to share</em> · `}${i.error}` : 'Waiting'}</small>
-      ${i.state === 'uploading' && html`<span class="line"><i style=${{ width: `${(sent(i) / i.size) * 100}%` }}></i></span>`}</div>
+      ${i.state === 'uploading' && i.stage !== 'Preparing' && html`<span class="line"><i style=${{ width: `${(sent(i) / i.size) * 100}%` }}></i></span>`}</div>
       ${i.state === 'failed' && !i.final && html`<button class="btn small" onClick=${() => { i.state = 'waiting'; i.marks = []; changed(); pump(); }}>Resume</button>`}
       ${i.state === 'done' ? html`<${Icon} i="check" size="18" />` : html`<button class="icon-btn" aria-label=${`Cancel ${i.name}`} onClick=${() => cancel(i)}><${Icon} i="x" size="18" /></button>`}</li>`)}</ul>`}
   </section>`;
 }
 
 // Files on their way up, shown as cards in the folder they are going to.
+// Redraws whoever calls it when an upload moves on.
+export function useUploads() { const [, tick] = useState(0); useEffect(() => { const f = () => tick((n) => n + 1); listeners.add(f); return () => listeners.delete(f); }, []); }
 export function Arriving({ project, folder }) {
   const [, tick] = useState(0);
   useEffect(() => { const f = () => tick((n) => n + 1); listeners.add(f); return () => listeners.delete(f); }, []);
-  return items.filter((i) => ['waiting', 'uploading'].includes(i.state) && !i.ready && !i.where.asset_id && i.where.project_id === project && (i.where.folder_id ?? null) === folder)
-    .map((i) => html`<article class="card asset ghost" key=${i.id}><div class="thumb">${i.preview ? html`<img src=${i.preview} alt="" />` : html`<span class="ph"><span class="spin"></span></span>`}<i class="going" style=${{ width: `${(sent(i) / i.size) * 100}%` }}></i></div>
+  return items.filter((i) => ['waiting', 'uploading'].includes(i.state) && !i.ready && !i.fileId && !i.where.asset_id && i.where.project_id === project && (i.where.folder_id ?? null) === folder)
+    .map((i) => html`<article class="card asset ghost" key=${i.id}><div class="thumb">${i.preview ? html`<img src=${i.preview} alt="" />` : html`<span class="ph"><span class="spin"></span></span>`}${i.stage !== 'Preparing' && html`<i class="going" style=${{ width: `${(sent(i) / i.size) * 100}%` }}></i>`}</div>
       <div class="card-body"><h3 title=${i.name}>${i.name}</h3><p><span class="note-line">${i.state === 'waiting' ? 'Waiting' : facts(i)}</span></p></div></article>`);
 }
 

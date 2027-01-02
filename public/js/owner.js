@@ -8,6 +8,7 @@ import { ShareDialog } from './share.js';
 import { post, patch, del, each, trash, useDrop, copyLink, copyItems } from './actions.js';
 import { Sidebar, Search, Notifications, WhereTo } from './sidebar.js';
 import { Settings, SettingsList } from './settings.js';
+import { Invites } from './billing.js';
 
 uploadDone.add(() => dispatchEvent(new Event('data')));
 
@@ -54,10 +55,10 @@ export function Owner({ path, me, reloadMe }) {
   };
   const pick = (deep) => (deep ? tree : files).current.click();
   const openSettings = (project) => setDialog(html`<${ProjectSettings} id=${project} onClose=${close} />`);
-  const openShare = (project, target, name) => setDialog(html`<${ShareDialog} me=${me} name=${name} project=${project} settings=${() => openSettings(project.id)} target=${target} onClose=${close} />`);
+  const openShare = (project, target, name) => setDialog(html`<${ShareDialog} me=${{ ...me, name: me.vaults?.find((v) => v.id === me.vault)?.name ?? me.name }} name=${name} project=${project} settings=${() => openSettings(project.id)} target=${target} onClose=${close} />`);
   const ctx = { openSettings, openShare, setDialog, close, reloadMe, me, newProject, upload, pick, search };
   let page;
-  if (!kind || kind === 'signup') page = html`<${Home} ...${ctx} />`;
+  if (!kind || ['signup', 'join'].includes(kind)) page = html`<${Home} ...${ctx} />`;
   else if (kind === 'p' && id) page = html`<${Library} key=${id} id=${id} folder=${folder || null} group=${group} pane=${{ open: !!listed, toggle: () => (slim ? setDrawer(!drawer) : setPref('pane', !listed)) }} ...${ctx} />`;
   else if (kind === 'a' && id) page = html`<${Asset} id=${id} ...${ctx} />`;
   else if (kind === 'notifications') page = html`<${Notifications} reloadMe=${reloadMe} />`;
@@ -94,6 +95,7 @@ function Home({ openSettings, setDialog, close, me, newProject, upload, search }
     { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash('project', p, refresh) }]} />`;
   const chips = (p) => [p.pinned && ['pin', 'Pinned to the top'], p.restricted && ['lock', 'Locked. Only you can open it'], p.muted && ['mute', 'Notifications are off'], p.inactive && ['archive', 'Inactive']].filter(Boolean);
   return html`<main class="page home" ...${zone}>
+    <${Invites} me=${me} />
     <div class="hello"><div><h1>${hello}${first && !['You', 'Owner', 'Someone'].includes(first) ? html`, <span translate="no">${first}</span>` : ''}</h1>${data.projects.length > 0 && html`<p>${[plural(projects.length, 'project'), plural(projects.reduce((n, p) => n + p.files, 0), 'file'), me.unseen > 0 && `${me.unseen} new from clients`].filter(Boolean).join(' · ')}</p>`}</div>
       ${data.projects.length > 0 && html`<button class="finder" onClick=${search}><${Icon} i="search" size="15" />Search your vault<kbd>/</kbd></button>${me.edit && html`<button class="btn primary" onClick=${newProject}><${Icon} i="plus" size="16" />New project</button>`}`}</div>
     ${!data.projects.length ? !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2><p>Projects will show up here once they're added.</p></div>` : html`<div class="blank drop"><${Logo} size="44" /><h2>Drop your first video here</h2><p>Or start with an empty project. A project holds the footage, cuts and files for one job.</p><button class="btn primary" onClick=${newProject}>New project</button></div>`
@@ -117,14 +119,14 @@ function Links({ setDialog, close, me }) {
         { label: 'Turn off link', danger: true, run: () => setDialog(html`<${Confirm} title="Turn off this link?" action="Turn off link" onClose=${close} onYes=${() => del(`/shares/${s.id}`).then(refresh)}>Anyone who has it will lose access right away. Their comments stay on your files.<//>`) }]} /></li>`; })}</ul>`}</main>`;
 }
 
-function Trash({ setDialog, close, reloadMe }) {
+function Trash({ setDialog, close, reloadMe, me }) {
   const { data, error, refresh } = useLoad(() => api('/trash'), []);
   if (!data) return html`<${Loading} error=${error} />`;
   const what = { project: 'Project', folder: 'Folder', asset: 'File' };
   return html`<main class="page"><div class="page-head"><h1>Trash</h1></div><p class="muted">${data.days > 0 ? `Items are deleted forever after ${data.days} days. ` : ''}Trash still counts toward your storage.</p>
     ${!data.items.length ? html`<div class="blank"><h2>Trash is empty</h2></div>` : html`<ul class="rows">${data.items.map((x) => html`<li key=${x.id}><div class="row-main"><b translate="no">${x.name}</b><small>${what[x.type]} · deleted ${ago(x.deleted_at)}${x.project ? ` · ${x.project}` : ''}</small></div>
       <small class="row-info">${x.bytes ? bytes(x.bytes) : ''}</small><button class="btn small" onClick=${() => post(`/trash/${x.type}/${x.id}/restore`).then(() => { refresh(); toast(`“${x.name}” restored`); }, fail)}>Restore</button>
-      <button class="btn small danger" onClick=${() => setDialog(html`<${Confirm} title="Delete forever?" action="Delete forever" onClose=${close} onYes=${() => del(`/trash/${x.type}/${x.id}`).then(() => { refresh(); reloadMe(); })}>“${x.name}”${x.type === 'asset' ? ', all its versions and comments' : ' and everything inside it'} will be gone. This can't be undone.<//>`)}>Delete forever</button></li>`)}</ul>`}</main>`;
+      ${me.role !== 'member' && html`<button class="btn small danger" onClick=${() => setDialog(html`<${Confirm} title="Delete forever?" action="Delete forever" onClose=${close} onYes=${() => del(`/trash/${x.type}/${x.id}`).then(() => { refresh(); reloadMe(); })}>“${x.name}”${x.type === 'asset' ? ', all its versions and comments' : ' and everything inside it'} will be gone. This can't be undone.<//>`)}>Delete forever</button>`}</li>`)}</ul>`}</main>`;
 }
 
 function Asset({ id, setDialog, close, me, openShare }) {

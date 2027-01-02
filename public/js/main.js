@@ -25,7 +25,7 @@ function App() {
     const t = setInterval(() => { if (!client && !document.hidden) api('/me').then(setMe, () => {}); }, 60_000);
     return () => clearInterval(t);
   }, []);
-  return html`<${Fragment} key=${lang()}>${client ? html`<${Client} token=${path[1]} path=${path.slice(2)} />` : me === undefined ? html`<${Loading} error=${error} />` : me === null ? html`<${account ? Auth : Login} onDone=${loadMe} />` : html`<${Owner} path=${path} me=${me} reloadMe=${loadMe} />`}<//><${Toasts} />`;
+  return html`<${Fragment} key=${lang()}>${client ? html`<${Client} token=${path[1]} path=${path.slice(2)} />` : me === undefined ? html`<${Loading} error=${error} />` : me === null ? html`<${account ? Auth : Login} onDone=${loadMe} note=${path[0] === 'join' ? 'Log in to see your invitation. Use the email address it was sent to.' : undefined} />` : html`<${Owner} path=${path} me=${me} reloadMe=${loadMe} />`}<//><${Toasts} />`;
 }
 const Fragment = ({ children }) => children;
 if (lang() !== 'en') await speak(lang()).catch(() => { document.documentElement.dir = 'ltr'; document.documentElement.lang = 'en'; }); // English is always there

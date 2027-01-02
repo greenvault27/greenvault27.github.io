@@ -225,7 +225,7 @@ async function answer(req: any, ip: string) {
       const v = last(f), d = decisions.get(f.id);
       return {
         id: f.id, name: f.name, folder_id: f.folder_id, project_id: f.project_id, updated_at: f.updated_at, status: d && d.version === v.id && ['approved', 'changes'].includes(d.status) ? d.status : 'review', comments: counts.get(v.id) ?? 0,
-        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, silent: v.silent, blob: shown(v), copy: v.copy, raw: !!v.raw && shown(v) === blobOf(v), clip: v.clip, draft: v.draft, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(shown(v)),
+        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, silent: v.silent, blob: shown(v), copy: v.copy, raw: !!v.raw && shown(v) === blobOf(v), clip: v.clip, draft: v.draft, prep: v.prep, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(shown(v)),
           ...(v.proxies && { proxies: lighter(v).map((p) => ({ short: p.short, id: p.id, size: p.size, url: url.get(p.id) })) }), thumb_url: v.thumb && url.get(v.thumb), clip_url: v.clip && url.get(v.clip) },
       };
     });
@@ -262,7 +262,7 @@ async function answer(req: any, ip: string) {
   const talk = async (versionId: string) => {
     const [all, who] = await Promise.all([list(owner, 'comments', `&data->>version_id=eq.${versionId}`), ownerOf(owner)]);
     return { comments: all.sort((a, b) => a.created_at - b.created_at).map((c) => ({
-      id: c.id, parent_id: c.parent_id, author: c.by ? who?.user_metadata?.name || 'The owner' : c.author, is_owner: !!c.by, internal: false, body: c.body, t: c.t,
+      id: c.id, parent_id: c.parent_id, author: c.by ? (c.by !== owner && String(c.name || '').slice(0, 60)) || who?.user_metadata?.name || 'The owner' : c.author, is_owner: !!c.by, internal: false, body: c.body, t: c.t,
       drawing: c.drawing ? JSON.parse(c.drawing) : null, resolved: !!c.resolved, created_at: c.created_at, mine: isMine(c),
     })) };
   };

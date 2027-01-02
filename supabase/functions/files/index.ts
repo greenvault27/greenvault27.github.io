@@ -37,16 +37,19 @@ Deno.serve(async (req) => {
     if (b.action === 'status') return say(200, { ready: true });
     const who = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: SECRET, Authorization: req.headers.get('authorization') || '' } });
     if (!who.ok) return say(401, { error: 'Please log in again.' });
-    const me = (await who.json()).id, at = (id: string) => `${me}/${id}`; // everything below stays inside this person's own folder
+    const person = (await who.json()).id;
+    // Someone else's vault only opens for the people invited into it. `me` is the vault everything below stays inside.
+    const me = /^[0-9a-f-]{36}$/.test(String(b.vault ?? '')) ? String(b.vault) : person, at = (id: string) => `${me}/${id}`;
+    if (me !== person && !(await rpc('vault_may_open', { person, vault: me }))) return say(403, { error: 'You no longer have access to this vault.' });
     if (b.action === 'room') return say(200, { ready: true, ...await rpc('blob_space', { who: me }) });
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(String(b.type)) ? String(b.type) : 'application/octet-stream';
     // A large file, or one whose size isn't known yet (0) because it is still being made.
     if (b.action === 'begin') {
       const size = Number(b.size) || 0;
       if (!Number.isSafeInteger(size) || size < 0) return say(400, { error: 'Unknown size.' });
-      if (!(await rpc('review_allow', { key: `put:${me}`, most: 1500, seconds: 3600 }))) return say(429, { error: 'Too many uploads at once.' });
+      if (!(await rpc('review_allow', { key: `put:${person}`, most: 1500, seconds: 3600 }))) return say(429, { error: 'Too many uploads at once.' });
       const id = `r-${crypto.randomUUID().replaceAll('-', '')}`;
-      if (!(await rpc('blob_reserve', { who: me, blob: id, bytes: size }))) return say(507, { error: 'There is no room left.' });
+      if (!(await rpc('blob_reserve', { who: me, blob: id, bytes: size, maker: person }))) return say(507, { error: 'There is no room left.' });
       later(sweep());
       await rpc('blob_begin', { who: me, blob: id, upload_id: await begin(at(id), type) });
       return say(200, { id });
@@ -55,9 +58,9 @@ Deno.serve(async (req) => {
       const size = Number(b.size);
       if (!Number.isSafeInteger(size) || size < 0) return say(400, { error: 'Unknown size.' });
       if (size > MOST) return say(413, { error: 'This file is over 50 MB.' });
-      if (!(await rpc('review_allow', { key: `put:${me}`, most: 1500, seconds: 3600 }))) return say(429, { error: 'Too many uploads at once.' });
+      if (!(await rpc('review_allow', { key: `put:${person}`, most: 1500, seconds: 3600 }))) return say(429, { error: 'Too many uploads at once.' });
       const id = `r-${crypto.randomUUID().replaceAll('-', '')}`;
-      if (!(await rpc('blob_reserve', { who: me, blob: id, bytes: size }))) return say(507, { error: 'There is no room left.' });
+      if (!(await rpc('blob_reserve', { who: me, blob: id, bytes: size, maker: person }))) return say(507, { error: 'There is no room left.' });
       later(sweep());
       const headers = { 'content-type': type, 'cache-control': 'private, max-age=31536000' };
       return say(200, { id, headers, url: await link('PUT', at(id), 600, { headers: { ...headers, 'content-length': String(size) } }) });
@@ -92,6 +95,7 @@ Deno.serve(async (req) => {
       return say(409, { error: "The file didn't arrive in one piece." });
     }
     if (b.action === 'download') return say(200, { url: await download(at(b.id), String(b.name || 'file').slice(0, 200)) });
+    if (b.action === 'delete' && !(await rpc('blob_may_drop', { person, who: me, blob: b.id }))) return say(403, { error: 'Only the owner of this vault can delete that for good.' });
     if (b.action === 'delete') { const upload = await rpc('blob_upload', { who: me, blob: b.id }); if (upload) await abandon(at(b.id), upload); await remove(at(b.id)); await rpc('blob_drop', { who: me, blob: b.id }); return say(200, { deleted: true }); }
     return say(400, { error: 'Unknown request.' });
   } catch (e) {

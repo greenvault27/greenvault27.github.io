@@ -2,12 +2,13 @@
 import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, Mark, Logo, Wordmark, bytes, plural, fail, toast, go, prefs, setPref, setTheme, setLang, lang, LANGS, tr, account, shares, claudeTags, hosted, clock, brandLook } from './ui.js';
 import { Badge, Choice, Switch } from './sidebar.js';
 import { shrunk } from './project.js';
+import { Billing, Members } from './billing.js';
 
 const pages = (me) => [
-  ['Account', [!claudeTags && ['branding', 'brand', 'Branding'], claudeTags && ['people', 'person', 'People'], me.edit && ['usage', 'chart', 'Usage'], me.edit && ['storage', 'disk', 'Storage']]],
+  ['Account', [!claudeTags && ['branding', 'brand', 'Branding'], claudeTags && ['people', 'person', 'People'], account && me.role !== 'member' && ['billing', 'card', 'Plan and billing'], account && ['members', 'people', 'Members'], me.edit && ['usage', 'chart', 'Usage'], me.edit && ['storage', 'disk', 'Storage']]],
   ['Preferences', [['appearance', 'theme', 'Appearance'], ['playback', 'film', 'Playback and uploads'], account && ['alerts', 'mail', 'Email alerts'], account && ['app', 'phone', 'Phone and computer'], ['shortcuts', 'keys', 'Keyboard shortcuts']]],
   ['Manage', [me.edit && ['projects', 'archive', 'Projects'], shares && ['links', 'link', 'Share links', '/links']]],
-  ['Security', [!claudeTags && ['login', 'lock', 'Login'], shares && ['rules', 'shield', 'New share links']]],
+  ['Security', [!claudeTags && ['login', 'lock', 'Login'], shares && me.role !== 'member' && ['rules', 'shield', 'New share links']]],
 ].map(([t, l]) => [t, l.filter(Boolean)]).filter(([, l]) => l.length);
 
 export function SettingsList({ me, page, whole }) {
@@ -16,11 +17,11 @@ export function SettingsList({ me, page, whole }) {
     <div class="pane-body">${pages(me).map(([title, list]) => html`<section key=${title}><h2>${title}</h2>${list.map(row)}</section>`)}</div></aside>`;
 }
 
-export function Settings({ page, me, reloadMe, signOut, openSettings, slim }) {
+export function Settings({ page, me, reloadMe, signOut, openSettings, slim, setDialog, close }) {
   if (!page) return html`<main class="page"><${SettingsList} me=${me} whole /></main>`;
   const [, , title] = pages(me).flatMap(([, l]) => l).find(([k]) => k === page) || [], Page = PAGES[page];
   if (!title) return html`<div class="state"><p>That page doesn't exist.</p><${Link} href="/settings" class="btn">Go to settings<//></div>`;
-  return html`<main class="page settings"><div class="page-head">${slim && html`<${Link} href="/settings" class="icon-btn" aria-label="Back to settings"><${Icon} i="back" /><//>`}<h1>${title}</h1></div><${Page} ...${{ me, reloadMe, signOut, openSettings }} /></main>`;
+  return html`<main class="page settings"><div class="page-head">${slim && html`<${Link} href="/settings" class="icon-btn" aria-label="Back to settings"><${Icon} i="back" /><//>`}<h1>${title}</h1></div><${Page} ...${{ me, reloadMe, signOut, openSettings, setDialog, close }} /></main>`;
 }
 const Part = ({ title, note, children, cls = '' }) => html`<section class="part ${cls}">${title && html`<h2>${title}</h2>`}${note && html`<p class="muted">${note}</p>`}${children}</section>`;
 
@@ -31,7 +32,7 @@ function Branding({ me, reloadMe }) {
   const save = async (e) => { e.preventDefault(); try { await api('/settings', { method: 'PATCH', body: { name } }); reloadMe(); toast('Name saved'); } catch (x) { fail(x); } };
   return html`<${Part} title="You" note="Clients see this name, and its first letter is your watermark.">
       <form class="name-card" onSubmit=${save}><span class="name-tile" translate="no">${([...(name.trim() || 'G')][0]).toUpperCase()}</span><label class="field" for="my-name">Your name<input id="my-name" value=${name} maxlength="60" onInput=${(e) => setName(e.target.value)} /></label><button class="btn primary" disabled=${!name.trim() || name.trim() === me.name}>Save</button></form><//>
-    ${shares && html`<${Part} title="Share pages" note="What clients see when they open one of your share links. It changes on the links you already sent too.">${data ? html`<${SharePages} key=${JSON.stringify([data.logo?.length, data.header?.length, data.accent])} saved=${data} me=${me} refresh=${refresh} />` : html`<${Loading} error=${error} />`}<//>`}`;
+    ${shares && me.role !== 'member' && html`<${Part} title="Share pages" note="What clients see when they open one of your share links. It changes on the links you already sent too.">${data ? html`<${SharePages} key=${JSON.stringify([data.logo?.length, data.header?.length, data.accent])} saved=${data} me=${me} refresh=${refresh} />` : html`<${Loading} error=${error} />`}<//>`}`;
 }
 function SharePages({ saved, me, refresh }) {
   const start = { logo: saved.logo ?? null, header: saved.header ?? null, accent: saved.accent ?? null }, [o, put] = useState(start), [busy, setBusy] = useState(false), [view, setView] = useState('folder'), logo = useRef(), header = useRef();
@@ -140,4 +141,4 @@ function ChangePassword({ email, onClose }) {
     ${field('current', 'Current password', 'current-password')}<button type="button" class="text" disabled=${busy} onClick=${link}>Forgot your current password?</button>${field('password', 'New password', 'new-password', 'At least 10 characters')}
     ${err && html`<p class="error" role="alert">${err}</p>`}<footer><button type="button" class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${busy || !f.current || !f.password}>${busy ? 'One moment…' : 'Save password'}</button></footer></form><//>`;
 }
-const PAGES = { branding: Branding, people: People, usage: Usage, storage: Storage, appearance: Appearance, playback: Playback, alerts: Alerts, app: App, shortcuts: Shortcuts, projects: Projects, rules: Rules, login: Login };
+const PAGES = { billing: Billing, members: Members, branding: Branding, people: People, usage: Usage, storage: Storage, appearance: Appearance, playback: Playback, alerts: Alerts, app: App, shortcuts: Shortcuts, projects: Projects, rules: Rules, login: Login };

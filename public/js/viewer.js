@@ -1,5 +1,5 @@
 // The review screen, used by both the owner and clients. `base` is the API prefix.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, Mark, clock, timecode, ago, bytes, fail, toast, go, fileUrl, playUrl, download, prefs, setPref } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, Mark, clock, timecode, ago, bytes, fail, toast, go, fileUrl, playUrl, download, prefs, setPref, getting } from './ui.js';
 import { qualities, choose } from './sizes.js';
 import { downloadChoices } from './actions.js';
 import { Looks } from './sidebar.js';
@@ -136,7 +136,7 @@ function Screen({ quality, many, onTall, onSlow, v, base, mark, media, shown, dr
   const none = !v.playable || broken;
   return html`<div class="screen ${v.kind}" ref=${wrap}>
     ${none ? html`<div class="state"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size="40" />
-        <p>${pending ? 'Preparing a preview. This can take a while for long or high-resolution files.' : v.proc === 'failed' ? "A preview couldn't be made for this file." : 'No preview for this type of file.'}</p></div>`
+        <p>${pending ? 'Preparing a preview. This can take a while for long or high-resolution files.' : getting(v) ? 'Preparing. This video will play here in a moment.' : v.proc === 'failed' ? "A preview couldn't be made for this file." : 'No preview for this type of file.'}</p></div>`
     : !src ? html`<div class="state"><span class="spin" aria-label="Loading"></span></div>`
     : v.kind === 'pdf' ? html`<iframe src=${src} title=${v.filename}></iframe>`
     : v.kind === 'audio' ? html`<div class="state"><${Icon} i="audio" size="64" /></div><audio ref=${media} src=${src} preload="metadata" onError=${onError}></audio>`

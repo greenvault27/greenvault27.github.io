@@ -1,6 +1,6 @@
 // Inside a project: folders and files, laid out like a computer's, with ways to look at, sort and pick them.
 import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, AssetCard, FolderCard, Tick, Picture, Status, STATUS, STAGES, statusItems, factsOf, bytes, clock, plural, LIMIT_NOTE, prefs, setPref, shares, place, go } from './ui.js';
-import { Arriving, uploading } from './upload.js';
+import { Arriving, uploading, preparing, useUploads } from './upload.js';
 import { post, patch, each, trash, trashAll, useDrop, copyLink, copyItems, downloadItems, downloadChoices } from './actions.js';
 
 // ---- how the page looks, remembered in this browser
@@ -137,7 +137,7 @@ export function Library({ id, folder, group, pane,  setDialog, close, me, upload
   const hereItems = me.edit && !group && (folder ? tools.items(self, () => go(at(self.parent_id))) : [{ icon: 'gear', label: 'Project settings', run: () => openSettings(id) }, { icon: 'addfolder', label: 'New folder', run: newFolder }]);
   // ---- drawing
   const used = data.assets.reduce((m, a) => ({ ...m, [a.status]: (m[a.status] || 0) + 1 }), {}), total = (list) => bytes(list.reduce((n, x) => n + (x.bytes || 0), 0));
-  const fileCard = (a) => { const x = { type: 'asset', ...a }; return html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" view=${view} tick=${tickOf(x)} drag=${handle(x)} menu=${more(x)} stat=${view.status && view.layout !== 'board' ? (me.write ? html`<${Stat} a=${a} set=${(s) => setStatus([x], s)} />` : a.status !== 'none' && html`<${Status} s=${a.status} />`) : ' '} />`; };
+  const fileCard = (a) => { const x = { type: 'asset', ...a }; return html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" view=${view} prep=${preparing(a.id)} tick=${tickOf(x)} drag=${handle(x)} menu=${more(x)} stat=${view.status && view.layout !== 'board' ? (me.write ? html`<${Stat} a=${a} set=${(s) => setStatus([x], s)} />` : a.status !== 'none' && html`<${Status} s=${a.status} />`) : ' '} />`; };
   const section = (name, title, list, body, extra) => html`<section class="shelf"><header>${me.edit && html`<${Tick} on=${list.length > 0 && list.every((x) => picked.has(key(x)))} set=${() => all(list)} label=${`Select all ${title.toLowerCase()}`} />`}
       <button class="shelf-name" aria-expanded=${!shut[name]} onClick=${() => setPref('shut', { ...shut, [name]: !shut[name] })}><${Icon} i="fold" size="16" /><h2>${title}</h2><small>${list.length} · ${total(list)}</small></button>${extra}</header>${!shut[name] && body}</section>`;
   const bar = data.assets.length > 0 && Object.keys(used).some((k) => k !== 'none') && html`<div class="mixbar" title=${Object.entries(used).map(([k, n]) => `${STATUS[k]}: ${n}`).join('\n')}>${RANK.filter((k) => used[k]).map((k) => html`<i class="s-${k}" style=${{ flex: used[k] }}></i>`)}</div>`;

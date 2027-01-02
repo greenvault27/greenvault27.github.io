@@ -173,6 +173,7 @@ async function purge(type, id) {
   if (type === 'asset') files.push(need('files', id));
   if (type === 'folder') files.push(...all('files', (f) => folders.includes(f.folder_id)));
   const going = new Set(files.map((f) => f.id)), wiped = new Set();
+  for (const f of files) underway.get(f.id)?.(); // no use preparing it any further
   for (const f of files) {
     for (const v of f.versions) {
       for (const blob of stored(v)) if (!wiped.has(blob) && !inUse(blob, going)) { wiped.add(blob); try { await assets.delete(blob); } catch (e) { throw explain(e); } }
@@ -242,16 +243,24 @@ function usageNow() {
   };
 }
 
+// Who else is in this vault, for the version that has accounts.
+async function team() {
+  const a = await account?.about?.().catch(() => null);
+  return a ? { role: a.role, plan: a.plan, vault: a.vault, vaults: a.vaults, invites: a.invites } : { role: 'owner' };
+}
+const head = async () => { if ((await team()).role !== 'owner') throw oops('Only the owner of this vault can do that.', 403); };
+
 // ---- the same addresses the server answers
 const TYPES = { project: 'projects', folder: 'folders', asset: 'files' };
 const routes = [
-  ['GET /me', async () => ({ ...can, name: uid ? (await people([uid]))(uid) : '', email: await account?.email(), used: usage?.bytes ?? [...mem.files.values()].reduce((s, f) => s + size(f), 0), max: usage?.maxBytes, files: mem.files.size, unseen: events().filter((e) => e.unseen).length })],
+  ['GET /me', async () => ({ ...can, ...(await team()), name: uid ? (await people([uid]))(uid) : '', email: await account?.email(), used: usage?.bytes ?? [...mem.files.values()].reduce((s, f) => s + size(f), 0), max: usage?.maxBytes, files: mem.files.size, unseen: events().filter((e) => e.unseen).length })],
   ['GET /activity', async () => { const list = events(), name = await people(list.map((e) => e.by)); return { events: list.map((e) => ({ ...e, actor: e.author || name(e.by) })) }; }],
   ['POST /activity/seen', async () => { if (uid && events().some((e) => e.unseen)) await save('mine', { id: 'seen', at: Date.now() }); }],
   ['PATCH /settings', async (_, b) => { await account.setName(title(b.name, 'Your name')); tell(); }],
   ['GET /brand', () => { const { id: _, ...b } = mem.mine.get('brand') ?? {}; return b; }],
-  ['PATCH /brand', async (_, b) => { editor(); if (!uid) throw oops('Sign in to change this.'); await save('mine', { ...mem.mine.get('brand'), ...brandFields(b), id: 'brand' }); }],
+  ['PATCH /brand', async (_, b) => { editor(); await head(); if (!uid) throw oops('Sign in to change this.'); await save('mine', { ...mem.mine.get('brand'), ...brandFields(b), id: 'brand' }); }],
   ['GET /usage', usageNow],
+  ['POST /room', measure], // the plan changed, so the meter does too
   ['GET /recent', () => ({ assets: all('files', (f) => alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at).slice(0, 10).map(withProject) })],
   ['GET /search', async (_, __, q) => {
     const want = (q.get('q') || '').trim().toLowerCase(), has = (s) => s.toLowerCase().includes(want);
@@ -331,7 +340,7 @@ const routes = [
   ['POST /assets/:/decision', ([id], b) => decide(file(id), b.status)],
   ['GET /versions/:/comments', async ([id]) => {
     const list = notes(id).sort((a, b) => a.created_at - b.created_at), name = await people(list.map((c) => c.by ?? uid));
-    return { comments: list.map((c) => { const mine = c.internal || (!!uid && c.by === uid); return { ...c, author: c.author || name(c.by ?? uid), is_owner: mine, mine, drawing: c.drawing ? JSON.parse(c.drawing) : null }; }) };
+    return { comments: list.map((c) => { const mine = c.internal || (!!uid && c.by === uid); return { ...c, author: c.author || (c.by && c.by !== uid && c.name) || name(c.by ?? uid), is_owner: mine || (!!c.by && !!account), mine, drawing: c.drawing ? JSON.parse(c.drawing) : null }; }) };
   }],
   ['POST /versions/:/comments', async ([id], b) => {
     const body = String(b.body ?? '').trim();
@@ -344,7 +353,7 @@ const routes = [
     const drawing = !parent && b.drawing?.length ? JSON.stringify(b.drawing.map((s) => s.map((p) => p.map((n) => Math.round(n * 1e4) / 1e4)))) : null;
     if (drawing?.length > 150_000) throw oops('That drawing is too detailed to save. Try fewer strokes.');
     const cid = newId();
-    await save(secret ? 'mine' : 'comments', { id: cid, version_id: id, parent_id: parent?.id ?? null, by: uid, body, t: parent ? null : b.t ?? null, drawing, resolved: false, created_at: Date.now() });
+    await save(secret ? 'mine' : 'comments', { id: cid, version_id: id, parent_id: parent?.id ?? null, by: uid, ...(account?.about && !secret && { name: (await people([uid]))(uid) }), body, t: parent ? null : b.t ?? null, drawing, resolved: false, created_at: Date.now() });
     // Tell a client their comment was answered, if they left an email address.
     const at = [...mem.files.values()].find((f) => f.versions.some((v) => v.id === id));
     if (parent && !secret && account?.mail && !mem.projects.get(at?.project_id)?.restricted && notes(id).some((c) => c.email && (c.id === parent.id || c.parent_id === parent.id))) {
@@ -392,7 +401,7 @@ const routes = [
     }
     return patch(TYPES[type], id, { deleted_at: null });
   }],
-  ['DELETE /trash/:/:', ([type, id]) => { editor(); if (!need(TYPES[type], id).deleted_at) throw oops('That is not in the trash.', 404); return purge(type, id); }],
+  ['DELETE /trash/:/:', async ([type, id]) => { editor(); await head(); if (!need(TYPES[type], id).deleted_at) throw oops('That is not in the trash.', 404); return purge(type, id); }],
 ].map(([k, run]) => { const [method, path] = k.split(' '); return { method, re: new RegExp(`^${path.replaceAll(':', '([^/]+)')}$`), run }; });
 
 // A decision belongs to the version it was made on, so a new version goes back to "Needs review".
@@ -573,16 +582,19 @@ export async function sendFile(item, changed) {
 }
 // Sends the original at once, while the copies are being made and sent beside it. The video can be watched as soon as the
 // first of them has arrived. `item.kept` remembers what is done, so pressing Resume only does the rest.
+const underway = new Map(); // files still being prepared here, and how to stop that
 async function keepWhole(item, about, { handle, stops, stage, alive, changed, extra }) {
   const { where, file: src } = item, left = limits.left ?? Infinity, kept = (item.kept ??= { raw: null, proxies: [], thumb: null, clip: null, id: newId(), file: null });
   if (!kept.raw && src.size > left) throw Object.assign(oops(`There isn't enough space for this file. It needs ${sizeText(src.size)} and you have ${sizeText(left)} left.`), { final: true });
   const todo = copiesFor(about, src.size, left - (kept.raw ? 0 : src.size)).filter((x) => !kept.proxies.some((p) => p.short === x.short));
-  const all_ = (kept.raw ? 0 : src.size) + todo.reduce((n, x) => n + x.size, 0), wire = new Map(), since = Date.now(); let making = todo.length ? 0 : 1, over = false;
+  const wire = new Map(); let over = false;
+  // What people see is the original going up. Everything that happens beside it, or after it, is just "Preparing".
   const tell = () => {
     if (over || item.state !== 'uploading') return;
     let sent = 0; for (const n of wire.values()) sent += n; item.wire = sent;
-    const rawDone = kept.raw || (wire.get('raw') ?? 0) >= src.size;
-    stage(rawDone && making < 1 ? 'Making copies for watching' : 'Uploading', Math.min(0.995, 0.85 * Math.min(1, sent / (all_ || 1)) + 0.15 * making), rawDone && making < 1 ? { making, since, bytes: 0 } : { bytes: Math.max(0, all_ - sent) });
+    const raw = kept.raw ? src.size : wire.get('raw') ?? 0;
+    item.prep = raw >= src.size;
+    stage(raw < src.size ? 'Uploading' : 'Preparing', Math.min(1, raw / (src.size || 1)), { bytes: Math.max(0, src.size - raw) });
   };
   const way = (k) => ({ progress: (n) => { wire.set(k, n); tell(); }, started: (f) => { stops.add(f); } });
   // One change to the record at a time, in order.
@@ -593,14 +605,15 @@ async function keepWhole(item, about, { handle, stops, stage, alive, changed, ex
     const now = Date.now(), old = where.asset_id && mem.files.get(where.asset_id), had = kept.file && mem.files.get(kept.file);
     const v = {
       id: kept.id, copy: true, blob: kept.raw?.id ?? null, n: 1, filename: src.name, size: src.size, kind: 'video', raw: about.raw, draft: !kept.raw, proxies: [...kept.proxies].sort((a, b) => b.short - a.short),
-      thumb: kept.thumb?.id ?? null, thumb_size: kept.thumb?.sizeBytes ?? 0, clip: kept.clip?.id ?? null, clip_size: kept.clip?.sizeBytes ?? 0, duration: about.duration, width: about.width, height: about.height, fps: about.fps, playable, silent: about.silent, created_at: now,
+      thumb: kept.thumb?.id ?? null, thumb_size: kept.thumb?.sizeBytes ?? 0, clip: kept.clip?.id ?? null, clip_size: kept.clip?.sizeBytes ?? 0, duration: about.duration, width: about.width, height: about.height, fps: about.fps, playable, silent: about.silent, created_at: now, ...(!kept.ready && { prep: now }),
     };
     if (had) await patch('files', had.id, { versions: had.versions.map((x) => (x.id === v.id ? { ...v, n: x.n, created_at: x.created_at } : x)) });
-    else if (kept.file) throw oops(GONE.files, 404); // deleted meanwhile
+    else if (kept.file) { item.state = 'cancelled'; cancelFile(item); throw oops('Cancelled'); } // deleted meanwhile, so the rest isn't wanted either
     else if (old) { await patch('files', old.id, { versions: [...old.versions, { ...v, n: latest(old).n + 1 }], updated_at: now }); kept.file = old.id; }
     else { const id = newId(); await save('files', { id, project_id: where.project_id, folder_id: place(where.project_id, where.folder_id), name: src.name, versions: [v], created_at: now, updated_at: now, deleted_at: null }); kept.file = id; }
     // Copies somebody made of it meanwhile get the rest as well.
     for (const c of all('files', (x) => x.versions.some((y) => y.from === v.id))) await patch('files', c.id, { versions: c.versions.map((y) => (y.from === v.id ? { ...y, blob: v.blob, draft: v.draft, proxies: v.proxies, thumb: v.thumb, clip: v.clip, playable, ...(!v.draft && { from: undefined }) } : y)) });
+    item.fileId = kept.file; underway.set(kept.file, () => { item.state = 'cancelled'; cancelFile(item); });
     if (playable && !item.ready) { item.ready = true; changed(); dispatchEvent(new Event('uploads')); }
   }));
   const original = async () => {
@@ -608,7 +621,7 @@ async function keepWhole(item, about, { handle, stops, stage, alive, changed, ex
     for (let tries = 0; ; tries++) {
       try { kept.raw = await assets.upload(src, { type: about.type, ...way('raw'), progress: (p) => { wire.set('raw', p * src.size); tell(); } }); break; } catch (e) { alive(); if (e.code !== 'store_unavailable' || tries >= 3) throw explain(e); await new Promise((ok) => setTimeout(ok, 1500 * (tries + 1))); }
     }
-    await write();
+    tell(); await write();
   };
   const face = async () => { if (!kept.thumb) { const pic = await still(src, about.duration).catch(() => null); if (pic) { handle.show(pic); kept.thumb = await extra(pic, 'image/jpeg', true); if (kept.file) await write(); } } };
   const lighterOnes = async () => {
@@ -616,25 +629,31 @@ async function keepWhole(item, about, { handle, stops, stage, alive, changed, ex
     if (!kept.clip && about.decodes && about.duration > 4) { const c = await preview(src, about.duration).catch(() => null); alive(); kept.clip = c?.blob ? await extra(c.blob, c.type, true) : null; }
     if (!todo.length) return;
     const open = (type, weight) => { const k = Symbol(); return assets.open(type, { ...way(k), first: true, weight }); };
-    const each = async (x, made) => { const k = Symbol(), done = made.sent ?? await assets.upload(made.blob, { type: made.type, first: true, ...way(k), progress: (p) => { wire.set(k, p * made.blob.size); tell(); } }); kept.proxies.push({ short: x.short, id: done.id, size: done.sizeBytes }); await write(); };
-    // Without copies the original is still safe and, for most videos, plays by itself. Space or connection trouble is told.
-    await copies(src, todo, { item: handle, open, each, onProgress: (p) => { making = p; tell(); } }).catch((e) => { alive(); if (e?.code && !about.raw) throw explain(e); console.warn('copies:', e?.message); });
-    making = 1; tell();
+    const each = async (x, made) => { const k = Symbol(), done = made.sent ?? await assets.upload(made.blob, { type: made.type, first: true, ...way(k), progress: (p) => { wire.set(k, p * made.blob.size); tell(); } }); if (kept.gone) { assets.delete(done.id).catch(() => {}); return; } kept.proxies.push({ short: x.short, id: done.id, size: done.sizeBytes }); await write(); };
+    // Without copies the original is still safe and, for most videos, plays by itself. So trouble here is never shown, only tried again.
+    for (let tries = 0; ; tries++) {
+      const rest = todo.filter((x) => !kept.proxies.some((p) => p.short === x.short));
+      if (!rest.length) return;
+      try { return await copies(src, rest, { item: handle, open, each }); } catch (e) { alive(); console.warn('copies:', e?.message); if (e?.code !== 'store_unavailable' || tries >= 3) return; await new Promise((ok) => setTimeout(ok, 3000 * (tries + 1))); }
+    }
   };
   const both = [original(), lighterOnes()];
   try {
-    await Promise.all(both); await write(); await turn;
+    await Promise.all(both); kept.ready = true; await write(); await turn; underway.delete(kept.file);
   } catch (e) {
+    underway.delete(kept.file);
     over = true;
     for (const f of stops) { try { f(); } catch { /* already finished */ } }
     await turn.catch(() => {});
     if (item.state === 'cancelled') undo(both, kept);
+    item.prep = false;
     throw e;
   }
   over = true; measure();
 }
 // Nothing of a cancelled upload stays, not even a small picture that was just arriving.
 async function undo(running, kept) {
+  kept.gone = true; // what still arrives after this is thrown away at the door
   await Promise.allSettled(running);
   const f = kept.file && mem.files.get(kept.file);
   if (f) await (f.versions.length > 1 ? patch('files', f.id, { versions: f.versions.filter((v) => v.id !== kept.id) }) : drop('files', f.id)).catch(() => {});

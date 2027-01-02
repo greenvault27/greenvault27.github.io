@@ -27,7 +27,7 @@ export function bytes(n) {
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1000)));
   const x = n / 1000 ** i;
-  const said = `${i > 1 && x < 10 ? x.toFixed(1) : Math.round(x)} ${u[i]}`;
+  const said = `${i > 1 && x < 10 ? Number(x.toFixed(1)) : Math.round(x)} ${u[i]}`;
   return document.documentElement.dir === 'rtl' ? `\u2066${said}\u2069` : said; // keeps the number before the unit
 }
 export function ago(t) {
@@ -103,7 +103,7 @@ const P = {
   fold: '<path d="M6 9.5l6 6 6-6"/>', view: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', board: '<rect x="4" y="4" width="4.6" height="16" rx="1.5"/><rect x="10" y="4" width="4.6" height="10" rx="1.5"/><rect x="16" y="4" width="4.6" height="13" rx="1.5"/>', addfolder: '<path d="M20 11V9.5a2 2 0 0 0-2-2h-7L9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14v7M14.5 17.5h7"/>', tag: '<circle cx="12" cy="12" r="8"/><path d="M8.5 12.2l2.400 2.400 4.600-4.900"/>',
   copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>', archive: '<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>', image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16.5l4.5-4 3.5 3 3-2.5 4 3.5M15.5 9.5h.01"/>', move: '<path d="M4 12h15M13 6l6 6-6 6"/>',
   globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>', theme: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', sun: '<circle cx="12" cy="12" r="3.800"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>', out: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>',
-  brand: '<path d="M12 3.500l2.300 4.900 5.200.700-3.800 3.700.900 5.200-4.600-2.500L7.400 18l.900-5.200L4.500 9.100l5.200-.700z"/>', chart: '<path d="M5 19V11M12 19V5M19 19v-5"/>', disk: '<ellipse cx="12" cy="6.500" rx="7.500" ry="3"/><path d="M4.500 6.500v11c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3v-11M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/>', keys: '<rect x="3" y="6" width="18" height="12" rx="2.500"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', shield: '<path d="M12 3.500l7 2.500v5.500c0 4.300-2.900 7.400-7 9-4.100-1.600-7-4.700-7-9V6z"/>', mail: '<rect x="3.500" y="5.500" width="17" height="13" rx="2.500"/><path d="M4 7.500l8 5.500 8-5.500"/>', phone: '<rect x="7" y="3" width="10" height="18" rx="2.500"/><path d="M11 18h2"/>', person: '<circle cx="12" cy="8.500" r="3.800"/><path d="M4.500 20c.800-4 3.800-6 7.500-6s6.700 2 7.500 6"/>',
+  brand: '<path d="M12 3.500l2.300 4.900 5.200.700-3.800 3.700.900 5.200-4.600-2.500L7.400 18l.900-5.200L4.500 9.100l5.200-.700z"/>', chart: '<path d="M5 19V11M12 19V5M19 19v-5"/>', disk: '<ellipse cx="12" cy="6.500" rx="7.500" ry="3"/><path d="M4.500 6.500v11c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3v-11M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/>', keys: '<rect x="3" y="6" width="18" height="12" rx="2.500"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', shield: '<path d="M12 3.500l7 2.500v5.500c0 4.300-2.900 7.400-7 9-4.100-1.600-7-4.700-7-9V6z"/>', mail: '<rect x="3.500" y="5.500" width="17" height="13" rx="2.500"/><path d="M4 7.500l8 5.500 8-5.500"/>', phone: '<rect x="7" y="3" width="10" height="18" rx="2.500"/><path d="M11 18h2"/>', card: '<rect x="3.500" y="5.500" width="17" height="13" rx="2.500"/><path d="M3.500 10h17M7 14.500h3"/>', people: '<circle cx="9" cy="8.500" r="3.300"/><path d="M3.300 19c.500-3 2.700-4.700 5.700-4.700s5.200 1.700 5.700 4.700M15.500 5.600a3.200 3.200 0 0 1 0 5.800M17.500 14.800c1.800.600 2.900 2 3.200 4.200"/>', person: '<circle cx="12" cy="8.500" r="3.800"/><path d="M4.500 20c.800-4 3.800-6 7.500-6s6.700 2 7.500 6"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v5"/>',
   link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
   chat: '<path d="M4.5 19.500l1.200-3.900a8 8 0 1 1 3 2.800z"/><path d="M9.300 9.200c.200 3 2.600 5.300 5.500 5.600"/>', send: '<path d="M20.500 3.500L10 14M20.500 3.500L14 20.500l-4-6.500-6.500-4z"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>', eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>', copyto: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8.500 13.200h7M12.700 10.400l2.800 2.800-2.800 2.800"/>',
@@ -160,11 +160,11 @@ export function NameDialog({ title, label, value = '', action, onSave, onClose, 
     <footer><button type="button" class="btn" onClick=${cancel}>Cancel</button><button class="btn primary" disabled=${busy || !v.trim()}>${action}</button></footer>
   </form><//>`;
 }
-export function Confirm({ title, children, action, onYes, onClose }) {
+export function Confirm({ title, children, action, onYes, onClose, plain, no = 'Cancel' }) {
   const [busy, setBusy] = useState(false);
   return html`<${Dialog} title=${title} onClose=${onClose}><p>${children}</p><footer>
-    <button class="btn" onClick=${onClose}>Cancel</button>
-    <button class="btn danger" disabled=${busy} onClick=${async () => { setBusy(true); try { await onYes(); } catch (e) { fail(e); } onClose(); }}>${action}</button></footer><//>`;
+    <button class="btn" onClick=${onClose}>${no}</button>
+    <button class=${`btn ${plain ? 'primary' : 'danger'}`} disabled=${busy} onClick=${async () => { setBusy(true); try { await onYes(); } catch (e) { fail(e); } onClose(); }}>${action}</button></footer><//>`;
 }
 // Opens a menu upwards when the screen's edge, the phone's bottom bar or the upload box is in the way below.
 export function place(el) {
@@ -246,13 +246,15 @@ export function brandLook(accent) {
   return { '--accent': `rgb(${c.join(' ')})`, '--glow': c.join(' '), '--on': lightOf(c) > 0.3 ? '#07100b' : '#ffffff' };
 }
 // A file. The owner's pages add a tick box, a status and a menu; clients see their own verdict on it.
-export function AssetCard({ a, base, href, menu, drag, tick, stat, mark, view = {} }) {
+// A video that has arrived, and can't be watched until its first copy has been made. It gets two hours before we stop saying so.
+export const getting = (v) => !!v.prep && !v.playable && Date.now() - v.prep < 2 * 3600_000;
+export function AssetCard({ a, base, href, menu, drag, tick, stat, mark, prep, view = {} }) {
   const v = a.version, [over, hover] = usePeek(), verdict = !stat && ['approved', 'changes'].includes(a.status);
   return html`<article class="card asset ${tick?.on ? 'picked' : ''}" ...${drag} ...${hover}>
     <${Link} href=${href} class="card-link" aria-label=${a.name} />${tick && html`<${Tick} ...${tick} />`}
     <${Picture} v=${v} base=${base}>${over && view.play !== false && v.kind === 'video' && v.playable && html`<${Peek} v=${v} base=${base} />`}
       ${mark && ['video', 'image'].includes(v.kind) && html`<${Mark} name=${mark} />`}${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
-      ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}${v.draft && html`<span class="draft" title="Ready to watch and share. The full-quality file replaces this copy when its upload finishes.">Quick copy</span>`}<//>
+      ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}${(prep || getting(v)) && html`<span class="draft prep" title="You can leave this page open and carry on. It gets ready by itself.">Preparing</span>`}${v.draft && !v.proxies && html`<span class="draft" title="Ready to watch and share. The full-quality file replaces this copy when its upload finishes.">Quick copy</span>`}<//>
     <div class="card-body"><h3 title=${a.name} translate="no">${a.name}</h3>${menu}
       ${(view.info !== false || a.comments > 0) && html`<p>${verdict ? html`<${Status} s=${a.status} />` : html`<span class="note-line">${view.info !== false && factsOf(a)}</span>`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p>`}</div>${stat}
   </article>`;

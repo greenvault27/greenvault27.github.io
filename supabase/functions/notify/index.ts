@@ -32,6 +32,9 @@ Deno.serve(async (req) => {
     const who = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: SECRET, Authorization: auth } });
     if (!who.ok) return say(401, { error: 'Please log in again.' });
     const me = await who.json(), b = await req.json().catch(() => ({}));
+    // People invited into a vault answer its clients too.
+    const vault = /^[0-9a-f-]{36}$/.test(String(b.vault ?? '')) ? String(b.vault) : me.id;
+    if (vault !== me.id && !(await call('/rest/v1/rpc/vault_may_open', { method: 'POST', body: JSON.stringify({ person: me.id, vault }) }))) return say(403, { error: 'You no longer have access to this vault.' });
     if (b.action === 'status') return say(200, { ready: mailReady() });
     if (!mailReady()) return say(b.action === 'test' ? 400 : 200, { sent: 0, error: 'Email is not set up yet.' });
     const allow = (key: string, most: number, seconds = 3600) => call('/rest/v1/rpc/review_allow', { method: 'POST', body: JSON.stringify({ key, most, seconds }) });
@@ -46,13 +49,13 @@ Deno.serve(async (req) => {
 
     if (b.action === 'reply') {
       if (!/^[\w-]{1,64}$/.test(String(b.comment))) return say(400, { error: 'Unknown comment.' });
-      const mine = `/rest/v1/items?owner=eq.${me.id}`;
+      const mine = `/rest/v1/items?owner=eq.${vault}`;
       const get = async (kind: string, filter: string): Promise<any[]> => (await call(`${mine}&kind=eq.${kind}&select=id,data&${filter}`)).map((r: any) => ({ ...r.data, id: r.id }));
       const [reply] = await get('comments', `id=eq.${b.comment}`);
       if (!reply?.parent_id || reply.by !== me.id || reply.mailed) return say(200, { sent: 0 });
       const thread = [...await get('comments', `id=eq.${reply.parent_id}`), ...await get('comments', `data->>parent_id=eq.${reply.parent_id}`)];
       const people = new Map<string, any>();
-      for (const c of thread) if (isEmail(c.email) && c.share_id && !people.has(c.email.toLowerCase()) && await sealed(me.id, c)) people.set(c.email.toLowerCase(), c);
+      for (const c of thread) if (isEmail(c.email) && c.share_id && !people.has(c.email.toLowerCase()) && await sealed(vault, c)) people.set(c.email.toLowerCase(), c);
       if (!people.size) return say(200, { sent: 0 });
       // Marked first, so asking twice can never send twice.
       const { id, ...data } = reply;

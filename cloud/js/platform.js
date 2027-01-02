@@ -19,6 +19,9 @@ let STORAGE = SUPABASE_URL.replace(/^https:\/\/([a-z0-9]+)\.supabase\.co$/, 'htt
 let secret = /^#reset-([a-f0-9]{64})$/.exec(location.hash)?.[1] ?? null;
 if (secret) history.replaceState(null, '', location.pathname);
 addEventListener('hashchange', () => { if (/^#reset-[a-f0-9]{64}$/.test(location.hash)) location.reload(); });
+// Back from the payment page.
+const paid = /[?&]paid=1/.test(location.search);
+if (paid) history.replaceState(null, '', `${location.pathname}#settings-billing`);
 const sb = globalThis.supabase.createClient(SUPABASE_URL || 'https://not-set-up.invalid', SUPABASE_KEY || 'none', { auth: { flowType: 'implicit', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 const work = (name) => `${SUPABASE_URL}/functions/v1/${name}${REGION ? `?forceFunctionRegion=${REGION}` : ''}`;
 const session = async () => (await sb.auth.getSession()).data.session;
@@ -93,13 +96,14 @@ export const account = {
   } : null,
   signOut: () => sb.auth.signOut({ scope: 'local' }),
   // Email alerts. "ready" means the vault has a mailbox to send from.
-  async mail(action, extra = {}) {
-    const s = await session();
-    const r = await fetch(work('notify'), { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s?.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) }).catch(() => { throw say(OFFLINE); });
-    const b = await r.json().catch(() => ({}));
-    if (!r.ok) throw say(b.error || "Couldn't send the email. Try again.", r.status);
-    return b;
-  },
+  mail: (action, extra = {}) => asked('notify', { action, ...(vid !== uid && { vault: vid }), ...extra }, "Couldn't send the email. Try again."),
+  // Plans and payments, and the people invited into your vault.
+  justPaid: paid,
+  async billing(action, extra = {}) { const b = await asked('billing', { action, ...extra }); if (b.prices) about(true).catch(() => {}); return b; },
+  async team(action, extra = {}) { const b = await asked('team', { action, ...extra }); if (action !== 'list') await about(true).catch(() => {}); return b; },
+  // Which vaults you can open, who is in them, and invitations waiting for an answer.
+  about: () => about(), get vault() { return vid; },
+  async openVault(id) { try { if (id && id !== uid) localStorage.setItem(`vault:${uid}`, id); else localStorage.removeItem(`vault:${uid}`); } catch { /* storage is off */ } await forget().catch(() => {}); location.hash = ''; location.reload(); },
   async mailOn() { return !(await session())?.user.user_metadata.mail_off; },
   async setMail(on) { const { error } = await sb.auth.updateUser({ data: { mail_off: !on } }); if (error) throw say(OFFLINE); },
 };
@@ -107,7 +111,16 @@ export const account = {
 // ---- saved data: every list is loaded once, then kept up to date across your devices
 const LISTS = ['projects', 'folders', 'files', 'decisions', 'comments', 'mine', 'shares', 'visits'];
 const store = Object.fromEntries(LISTS.map((k) => [k, new Map()])), hear = Object.fromEntries(LISTS.map((k) => [k, new Set()]));
-let uid = null, loading = null, lastLoad = 0;
+let uid = null, vid = null, loading = null, lastLoad = 0; // vid: the vault that is open, which is your own or one you were invited to
+const own = () => vid === uid;
+// Your private notes stay in your own vault, whichever one you are working in. Each vault remembers separately what you have seen.
+const home = (kind) => (kind === 'mine' ? uid : vid), idIn = (kind, id) => (kind === 'mine' && id === 'seen' && !own() ? `seen-${vid}` : id);
+function keepRow(into, r) {
+  if (own()) { into[r.kind]?.set(r.id, r.data); return; }
+  if (r.kind !== 'mine') { if (r.owner === vid) into[r.kind]?.set(r.id, r.data); return; }
+  if (r.owner === vid ? r.id === 'brand' : r.id !== 'brand' && !r.id.startsWith('seen')) into.mine.set(r.id, r.data);
+  if (r.owner === uid && r.id === `seen-${vid}`) into.mine.set('seen', r.data);
+}
 const snap = (kind) => ({ docs: [...store[kind]].map(([id, data]) => ({ id, exists: true, data: () => data })), metadata: { fromCache: false, hasPendingWrites: false } });
 // Lists are shown at once; links to pictures and videos are filled in a moment later if they are missing.
 function tell(kind) {
@@ -123,12 +136,12 @@ let writing = 0;
 function remember() {
   if (!fresh.done) return;
   clearTimeout(writing);
-  writing = setTimeout(() => kv('readwrite', (s) => s.put({ uid, store, links: [...links] }, 'vault')).catch(() => {}), 800);
+  writing = setTimeout(() => kv('readwrite', (s) => s.put({ uid, vid, store, links: [...links] }, 'vault')).catch(() => {}), 800);
 }
 const forget = () => { clearTimeout(writing); fresh.done = false; return kv('readwrite', (s) => s.clear()); };
 async function recall() {
   const c = await kv('readonly', (s) => s.get('vault'));
-  if (c?.uid !== uid) return false;
+  if (c?.uid !== uid || (c.vid ?? uid) !== vid) return false;
   for (const k of LISTS) if (c.store[k]) store[k] = c.store[k];
   for (const [id, l] of c.links) if (l.until > Date.now() + 3600_000) links.set(id, l);
   return true;
@@ -142,9 +155,9 @@ const going = new Map();
 async function load() {
   const next = Object.fromEntries(LISTS.map((k) => [k, new Map()]));
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('items').select('kind,id,data').order('kind').order('id').range(from, from + 999);
+    const all = sb.from('items').select('owner,kind,id,data'), { data, error } = await (own() ? all.eq('owner', uid) : all.or(`owner.eq.${vid},and(owner.eq.${uid},kind.eq.mine)`)).order('owner').order('kind').order('id').range(from, from + 999);
     if (error) throw fault(error);
-    for (const r of data) next[r.kind].set(r.id, r.data);
+    for (const r of data) keepRow(next, r);
     if (data.length < 1000) break;
   }
   for (const [mark, data] of going) { const [kind, id] = mark.split('/'); next[kind].set(id, data); } // still on its way to the server
@@ -160,8 +173,8 @@ async function open() {
 function live() {
   sb.channel('items').on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, ({ eventType, new: now, old }) => {
     const r = eventType === 'DELETE' ? old : now;
-    if (!store[r.kind] || r.owner !== uid) return;
-    if (eventType === 'DELETE') store[r.kind].delete(r.id); else if (now.data) store[r.kind].set(r.id, now.data); else return void load().catch(() => {});
+    if (!store[r.kind] || (r.owner !== vid && (r.owner !== uid || r.kind !== 'mine'))) return;
+    if (eventType === 'DELETE') { if (r.owner === home(r.kind)) store[r.kind].delete(r.id); } else if (now.data) keepRow(store, now); else return void load().catch(() => {});
     tell(r.kind);
   }).subscribe();
   // Phones pause pages in the background, so catch up when you come back.
@@ -182,11 +195,11 @@ const db = {
         if (store[kind].has(id)) await fresh.ready;
         const had = store[kind].get(id), mark = `${kind}/${id}`;
         store[kind].set(id, data); going.set(mark, data); tell(kind);
-        const { error } = await sb.from('items').upsert({ kind, id, data, updated_at: new Date().toISOString() }, { onConflict: 'owner,kind,id' });
+        const { error } = await sb.from('items').upsert({ owner: home(kind), kind, id: idIn(kind, id), data, updated_at: new Date().toISOString() }, { onConflict: 'owner,kind,id' });
         if (going.get(mark) === data) going.delete(mark);
         if (error) { if (store[kind].get(id) === data) { if (had) store[kind].set(id, had); else store[kind].delete(id); tell(kind); } throw fault(error); }
       },
-      async delete() { await fresh.ready; const { error } = await sb.from('items').delete().eq('kind', kind).eq('id', id); if (error) throw fault(error); store[kind].delete(id); tell(kind); },
+      async delete() { await fresh.ready; const { error } = await sb.from('items').delete().eq('owner', home(kind)).eq('kind', kind).eq('id', idIn(kind, id)); if (error) throw fault(error); store[kind].delete(id); tell(kind); },
     };
   },
 };
@@ -197,10 +210,11 @@ const isBig = (id) => id.startsWith('r-');
 let big = null; // whether there is a big storage, asked once
 async function files(body, again = true) {
   const s = await session(); if (!s) throw code('upstream_auth');
+  if (!own() && !body.vault) body = { ...body, vault: vid };
   const r = await fetch(work('files'), { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   if (!r || r.status >= 500 && r.status !== 507) { if (again) return files(body, false); throw code(r ? 'upstream_error' : 'store_unavailable'); }
   const b = await r.json().catch(() => ({}));
-  if (!r.ok) throw code({ 401: 'upstream_auth', 409: 'store_unavailable', 413: 'too_large', 429: 'rate_limited', 507: 'quota_or_state' }[r.status] ?? 'upstream_error', b.error);
+  if (!r.ok) throw code({ 401: 'upstream_auth', 403: 'invalid_argument', 409: 'store_unavailable', 413: 'too_large', 429: 'rate_limited', 507: 'quota_or_state' }[r.status] ?? 'upstream_error', b.error);
   return b;
 }
 async function measure() {
@@ -294,7 +308,7 @@ const send = (method, url, headers, blob, { progress, started }) => new Promise(
   started?.(() => x.abort());
   x.send(blob);
 });
-const links = new Map(), path = (id) => `${uid}/${id}`;
+const links = new Map(), path = (id) => `${vid}/${id}`;
 async function sign(soon) {
   await fresh.ready.catch(() => {});
   const want = [...store.files.values()].flatMap((f) => f.versions.flatMap((v) => [v.blob ?? (v.copy ? null : v.id), v.thumb, v.clip, ...(v.proxies || []).map((p) => p.id)])).filter((id) => id && (!links.has(id) || (soon && links.get(id).until < Date.now() + 6 * 3600_000)));
@@ -356,14 +370,40 @@ const assets = {
   async delete(id) { if (isBig(id)) { await files({ action: 'delete', id }); links.delete(id); return { deleted: true }; } const { error } = await sb.storage.from('vault').remove([path(id)]); if (error) throw fault(error); links.delete(id); return { deleted: true }; },
 };
 
+// Asks one of the functions something, as the person who is logged in.
+async function asked(name, body, sorry = 'Something went wrong. Try again.') {
+  const s = await session();
+  const r = await fetch(work(name), { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s?.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw say(OFFLINE); });
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw say(b.error || sorry, r.status);
+  return b;
+}
+let known = null;
+function about(anew) {
+  if (known && !anew && Date.now() - known.at < 60_000) return known.ask;
+  const me = { at: Date.now() };
+  me.ask = sb.rpc('my_vaults').then(({ data, error }) => {
+    if (error) { if (known === me) known = null; throw fault(error); }
+    // No longer invited, or the plan that made room for you ended: back to your own vault.
+    if (!own() && !data.vaults.some((v) => v.id === vid)) { account.openVault(null); return new Promise(() => {}); }
+    return { ...data, vault: vid, role: own() ? 'owner' : 'member' };
+  });
+  return (known = me).ask;
+}
 const user = {
   id: async () => uid, canEdit: async () => true, can: async () => true,
-  profiles: async () => ({ [uid]: { name: (await session())?.user.user_metadata.name || '' } }),
+  profiles: async (ids) => {
+    const others = ids.filter((id) => id !== uid), people = others.length ? (await about().catch(() => null))?.people ?? {} : {};
+    return { ...Object.fromEntries(others.filter((id) => people[id]).map((id) => [id, { name: people[id] }])), [uid]: { name: (await session())?.user.user_metadata.name || '' } };
+  },
 };
 export async function use(name) {
   const s = await session();
   if (!s || (account.holding && !account.done)) return null;
-  if (!uid) { uid = s.user.id; live(); }
+  if (!uid) {
+    uid = s.user.id; vid = uid; try { const v = localStorage.getItem(`vault:${uid}`); if (/^[0-9a-f-]{36}$/.test(v)) vid = v; } catch { /* storage is off */ }
+    live(); about().catch(() => {});
+  }
   return { db, assets, user }[name] ?? null;
 }
 

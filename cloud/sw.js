@@ -6,6 +6,7 @@ self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (e.request.mode === 'navigate' && /\.html$/.test(url.pathname) && !url.pathname.endsWith('/index.html')) return; // prices, terms and privacy are ordinary pages
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     const kept = await cache.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true });

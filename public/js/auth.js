@@ -42,7 +42,7 @@ export function Auth({ onDone, note: why }) {
     } catch (x) { setErr(x.message); set((y) => ({ ...y, code: '' })); }
     setBusy(false);
   };
-  const finish = async () => { account.done = true; if (location.hash === '#signup') history.replaceState(null, '', location.pathname); await onDone(); };
+  const finish = async () => { account.done = true; if (['#signup', '#join'].includes(location.hash)) history.replaceState(null, '', location.pathname); await onDone(); };
   const send = async (e) => {
     e.preventDefault(); setErr(''); setNote('');
     if (mode === 'code') return confirm(f.code);
@@ -79,7 +79,7 @@ export function Auth({ onDone, note: why }) {
         ${mode === 'fresh' && err && html`<button type="button" class="text" onClick=${() => { account.forgetLink(); to('forgot'); }}>Send a new code</button>`}
         ${mode === 'forgot' && html`<button type="button" class="text" onClick=${() => to('login')}>Back to log in</button>`}
         ${mode === 'login' && html`<p class="swap">New here? <button type="button" onClick=${() => to('signup')}>Create an account</button></p>`}
-        ${mode === 'signup' && html`<p class="swap">Already have an account? <button type="button" onClick=${() => to('login')}>Log in</button></p>`}</form></section></main>`;
+        ${mode === 'signup' && html`<p class="swap">Already have an account? <button type="button" onClick=${() => to('login')}>Log in</button></p>`}</form><p class="auth-foot"><a href="pricing.html">Plans and prices</a><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a></p></section></main>`;
 }
 
 // A vault door, drawn large.
